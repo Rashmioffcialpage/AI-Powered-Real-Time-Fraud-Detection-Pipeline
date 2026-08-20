@@ -1,6 +1,6 @@
 # AI-Powered Real-Time Fraud Detection Pipeline
 
-<img width="1470" height="803" alt="Screenshot 2026-08-20 at 2 21 46 PM" src="https://github.com/user-attachments/assets/7f46b8c0-d730-4477-8d69-74102b20c417" />
+
 
 
 A transaction enters the system, Kafka receives it, a streaming service
@@ -13,37 +13,7 @@ Transaction API → Kafka → Stream Processor → ML Model → Fraud Decision �
 
 ## Architecture
 
-```mermaid
-flowchart LR
-    Client[Client / synthetic\ntraffic generator] -->|POST /transactions| API[transaction-api\nFastAPI]
-
-    API -->|produce| K[(Apache Kafka)]
-    K -->|transactions| Scorer[fraud-scorer\nstream processor + ML inference]
-
-    Scorer -->|writes tx +\nidempotent insert| PG[(PostgreSQL)]
-    Scorer <-->|velocity features\nSET NX idempotency guard| Redis[(Redis)]
-    Scorer -.retry x3, then dead-letter.-> DLQ1[(fraud-scorer-dlq)]
-    Scorer -->|produce| K2[(fraud-scores)]
-
-    K2 --> Decision[fraud-decision\nthreshold + alerting]
-    Decision -->|writes alert| PG
-    Decision -->|caches decision| Redis
-    Decision -.retry x3, then dead-letter.-> DLQ2[(fraud-decision-dlq)]
-    Decision -->|produce on flag| Alerts[(fraud-alerts)]
-    Decision -->|produce on\nversion change| ModelEvents[(model-events)]
-
-    API -->|GET .../decision\npolls cache| Redis
-
-    Cron[fraud-training\nCronJob] -->|reads labeled tx| PG
-    Cron -->|writes| Model[(shared model volume)]
-    Scorer -->|reload-poll reads| Model
-
-    API -.metrics.-> Prom[Prometheus]
-    Scorer -.metrics.-> Prom
-    Decision -.metrics.-> Prom
-    KafkaExp[kafka-exporter\nconsumer lag] -.metrics.-> Prom
-    Prom --> Grafana
-```
+<img width="1470" height="803" alt="Screenshot 2026-08-20 at 2 21 46 PM" src="https://github.com/user-attachments/assets/7f46b8c0-d730-4477-8d69-74102b20c417" />
 
 ## Services
 
