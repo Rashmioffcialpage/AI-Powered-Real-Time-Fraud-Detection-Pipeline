@@ -1,0 +1,105 @@
+{
+  "title": "Fraud Detection Pipeline Overview",
+  "uid": "fraud-pipeline-overview",
+  "timezone": "browser",
+  "schemaVersion": 39,
+  "version": 1,
+  "refresh": "10s",
+  "time": { "from": "now-1h", "to": "now" },
+  "panels": [
+    {
+      "id": 1,
+      "title": "Transactions / sec",
+      "type": "timeseries",
+      "gridPos": { "h": 8, "w": 8, "x": 0, "y": 0 },
+      "targets": [
+        { "expr": "sum(rate(transactions_ingested_total[1m]))", "legendFormat": "ingested" },
+        { "expr": "sum(rate(transactions_consumed_total[1m])) by (outcome)", "legendFormat": "{{outcome}}" }
+      ]
+    },
+    {
+      "id": 2,
+      "title": "Processing Latency (p95)",
+      "type": "timeseries",
+      "gridPos": { "h": 8, "w": 8, "x": 8, "y": 0 },
+      "targets": [
+        {
+          "expr": "histogram_quantile(0.95, sum(rate(transaction_processing_latency_seconds_bucket[5m])) by (le))",
+          "legendFormat": "scoring p95"
+        },
+        {
+          "expr": "histogram_quantile(0.95, sum(rate(fraud_decision_latency_seconds_bucket[5m])) by (le))",
+          "legendFormat": "decision p95"
+        }
+      ]
+    },
+    {
+      "id": 3,
+      "title": "Fraud Rate (rolling 5m)",
+      "type": "timeseries",
+      "gridPos": { "h": 8, "w": 8, "x": 16, "y": 0 },
+      "fieldConfig": { "defaults": { "unit": "percentunit", "max": 1, "min": 0 } },
+      "targets": [
+        { "expr": "fraud_rate_ratio", "legendFormat": "fraud rate" }
+      ]
+    },
+    {
+      "id": 4,
+      "title": "Kafka Consumer Lag",
+      "type": "timeseries",
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 8 },
+      "targets": [
+        {
+          "expr": "sum(kafka_consumergroup_lag) by (consumergroup, topic)",
+          "legendFormat": "{{consumergroup}} / {{topic}}"
+        }
+      ]
+    },
+    {
+      "id": 5,
+      "title": "Failures / Dead-Lettered per sec",
+      "type": "timeseries",
+      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 8 },
+      "targets": [
+        { "expr": "sum(rate(transactions_failed_total[1m]))", "legendFormat": "fraud-scorer DLQ" },
+        {
+          "expr": "sum(rate(fraud_scores_processed_total{outcome=\"dead_letter\"}[1m]))",
+          "legendFormat": "fraud-decision DLQ"
+        }
+      ]
+    },
+    {
+      "id": 6,
+      "title": "Model Predictions: Score Distribution",
+      "type": "heatmap",
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 16 },
+      "targets": [
+        { "expr": "sum(rate(fraud_score_bucket[5m])) by (le)", "format": "heatmap", "legendFormat": "{{le}}" }
+      ]
+    },
+    {
+      "id": 7,
+      "title": "Alerts Raised / sec",
+      "type": "timeseries",
+      "gridPos": { "h": 8, "w": 6, "x": 12, "y": 16 },
+      "targets": [
+        { "expr": "sum(rate(fraud_alerts_raised_total[1m]))", "legendFormat": "alerts/sec" }
+      ]
+    },
+    {
+      "id": 8,
+      "title": "Model AUC (last training run)",
+      "type": "stat",
+      "gridPos": { "h": 8, "w": 3, "x": 18, "y": 16 },
+      "targets": [{ "expr": "max(fraud_model_auc)" }]
+    },
+    {
+      "id": 9,
+      "title": "Model Last Trained",
+      "type": "stat",
+      "gridPos": { "h": 8, "w": 3, "x": 21, "y": 16 },
+      "fieldConfig": { "defaults": { "unit": "dateTimeAsIso" } },
+      "targets": [{ "expr": "max(fraud_model_trained_at_seconds) * 1000" }]
+    }
+  ]
+}

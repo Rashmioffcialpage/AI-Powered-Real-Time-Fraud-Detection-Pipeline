@@ -1,0 +1,49 @@
+# Requires the Prometheus Operator CRDs, e.g. via:
+#   helm install kube-prometheus-stack prometheus-community/kube-prometheus-stack -n monitoring --create-namespace
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: transaction-api
+  namespace: fraud-detection
+  labels:
+    release: kube-prometheus-stack
+spec:
+  selector:
+    matchLabels:
+      app: transaction-api
+  endpoints:
+    - port: http
+      path: /metrics
+      interval: 15s
+---
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: fraud-scorer
+  namespace: fraud-detection
+  labels:
+    release: kube-prometheus-stack
+spec:
+  selector:
+    matchLabels:
+      app: fraud-scorer
+  endpoints:
+    - port: http
+      path: /metrics
+      interval: 15s
+---
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: fraud-decision
+  namespace: fraud-detection
+  labels:
+    release: kube-prometheus-stack
+spec:
+  selector:
+    matchLabels:
+      app: fraud-decision
+  endpoints:
+    - port: http
+      path: /metrics
+      interval: 15s

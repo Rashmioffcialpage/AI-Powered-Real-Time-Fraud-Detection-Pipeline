@@ -1,0 +1,20 @@
+global:
+  scrape_interval: 10s
+  evaluation_interval: 10s
+
+scrape_configs:
+  - job_name: transaction-api
+    static_configs:
+      - targets: ["transaction-api:8000"]
+
+  - job_name: fraud-scorer
+    static_configs:
+      - targets: ["fraud-scorer:8001"]
+
+  - job_name: fraud-decision
+    static_configs:
+      - targets: ["fraud-decision:8002"]
+
+  - job_name: kafka-lag
+    static_configs:
+      - targets: ["kafka-exporter:9308"]

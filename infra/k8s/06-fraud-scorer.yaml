@@ -1,0 +1,96 @@
+# ReadWriteMany so the training CronJob (writer) and every fraud-scorer
+# replica (readers) can mount it concurrently. On EKS this requires the
+# aws-efs-csi-driver + an EFS-backed StorageClass.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: model-artifacts
+  namespace: fraud-detection
+spec:
+  accessModes: ["ReadWriteMany"]
+  resources:
+    requests:
+      storage: 2Gi
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: fraud-scorer
+  namespace: fraud-detection
+spec:
+  replicas: 3
+  selector:
+    matchLabels:
+      app: fraud-scorer
+  template:
+    metadata:
+      labels:
+        app: fraud-scorer
+    spec:
+      containers:
+        - name: fraud-scorer
+          image: rashmioffcialpage/fraud-scorer:latest
+          ports:
+            - containerPort: 8001
+          envFrom:
+            - configMapRef:
+                name: platform-config
+          env:
+            - name: KAFKA_CONSUMER_GROUP
+              value: "fraud-scorer"
+          volumeMounts:
+            - name: models
+              mountPath: /models
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: 8001
+            initialDelaySeconds: 10
+            periodSeconds: 10
+          resources:
+            requests:
+              cpu: 200m
+              memory: 512Mi
+            limits:
+              cpu: 1000m
+              memory: 1Gi
+      volumes:
+        - name: models
+          persistentVolumeClaim:
+            claimName: model-artifacts
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: fraud-scorer
+  namespace: fraud-detection
+spec:
+  selector:
+    app: fraud-scorer
+  ports:
+    - name: http
+      port: 8001
+      targetPort: 8001
+---
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: fraud-scorer
+  namespace: fraud-detection
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: fraud-scorer
+  minReplicas: 3
+  maxReplicas: 15
+  metrics:
+    - type: Resource
+      resource:
+        name: cpu
+        target:
+          type: Utilization
+          averageUtilization: 70
+  # NOTE: for real Kafka-lag-based scaling, replace/augment this with KEDA's
+  # ScaledObject using the kafka trigger (tracks consumer group lag on the
+  # `transactions` topic directly) instead of scaling on CPU alone.

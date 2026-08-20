@@ -1,0 +1,38 @@
+# Owns model training exclusively: runs on a schedule, writes a fresh
+# artifact to the shared model volume. fraud-scorer pods only ever read
+# that volume (see app/main.py), so there's a single writer.
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: fraud-training
+  namespace: fraud-detection
+spec:
+  schedule: "*/30 * * * *"
+  concurrencyPolicy: Forbid
+  jobTemplate:
+    spec:
+      backoffLimit: 2
+      template:
+        spec:
+          restartPolicy: OnFailure
+          containers:
+            - name: train
+              image: rashmioffcialpage/fraud-scorer:latest
+              command: ["python", "-m", "app.train"]
+              envFrom:
+                - configMapRef:
+                    name: platform-config
+              volumeMounts:
+                - name: models
+                  mountPath: /models
+              resources:
+                requests:
+                  cpu: 500m
+                  memory: 1Gi
+                limits:
+                  cpu: 2000m
+                  memory: 2Gi
+          volumes:
+            - name: models
+              persistentVolumeClaim:
+                claimName: model-artifacts

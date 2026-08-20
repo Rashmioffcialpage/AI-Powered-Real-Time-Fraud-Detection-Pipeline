@@ -1,0 +1,25 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: platform-config
+  namespace: fraud-detection
+data:
+  KAFKA_BOOTSTRAP_SERVERS: "kafka:9092"
+  DATABASE_URL: "postgresql://fraud:fraud@postgres:5432/fraud"
+  REDIS_URL: "redis://redis:6379/0"
+  MODEL_PATH: "/models/fraud_model.pkl"
+  ALERT_THRESHOLD: "0.75"
+  # KAFKA_CONSUMER_GROUP is intentionally NOT here: fraud-scorer and
+  # fraud-decision each consume a different topic and need distinct
+  # consumer groups, so it's set per-Deployment below instead.
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: postgres-secret
+  namespace: fraud-detection
+type: Opaque
+stringData:
+  POSTGRES_USER: fraud
+  POSTGRES_PASSWORD: fraud
+  POSTGRES_DB: fraud

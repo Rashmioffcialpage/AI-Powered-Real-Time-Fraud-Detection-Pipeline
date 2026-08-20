@@ -1,0 +1,67 @@
+# Demo-grade single instance. In production on EKS, prefer Amazon RDS/Aurora
+# PostgreSQL instead of self-hosting stateful Postgres in the cluster.
+#
+# Before applying this file, generate the init-sql ConfigMap from the
+# canonical schema so it never drifts from infra/sql/init.sql:
+#   kubectl create configmap postgres-init-sql \
+#     --from-file=infra/sql/init.sql \
+#     -n fraud-detection --dry-run=client -o yaml | kubectl apply -f -
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: postgres
+  namespace: fraud-detection
+spec:
+  serviceName: postgres
+  replicas: 1
+  selector:
+    matchLabels:
+      app: postgres
+  template:
+    metadata:
+      labels:
+        app: postgres
+    spec:
+      containers:
+        - name: postgres
+          image: postgres:16-alpine
+          ports:
+            - containerPort: 5432
+          envFrom:
+            - secretRef:
+                name: postgres-secret
+          volumeMounts:
+            - name: data
+              mountPath: /var/lib/postgresql/data
+            - name: init-sql
+              mountPath: /docker-entrypoint-initdb.d
+          readinessProbe:
+            exec:
+              command: ["pg_isready", "-U", "fraud", "-d", "fraud"]
+            initialDelaySeconds: 5
+            periodSeconds: 10
+      volumes:
+        - name: init-sql
+          configMap:
+            name: postgres-init-sql
+  volumeClaimTemplates:
+    - metadata:
+        name: data
+      spec:
+        accessModes: ["ReadWriteOnce"]
+        resources:
+          requests:
+            storage: 5Gi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: postgres
+  namespace: fraud-detection
+spec:
+  clusterIP: None
+  selector:
+    app: postgres
+  ports:
+    - port: 5432
+      targetPort: 5432
