@@ -1,6 +1,7 @@
 # AI-Powered Real-Time Fraud Detection Pipeline
 
-![CI](https://github.com/Rashmioffcialpage/AI-Powered-Real-Time-Fraud-Detection-Pipeline/actions/workflows/ci.yml/badge.svg)
+<img width="1470" height="803" alt="Screenshot 2026-08-20 at 2 21 46 PM" src="https://github.com/user-attachments/assets/7f46b8c0-d730-4477-8d69-74102b20c417" />
+
 
 A transaction enters the system, Kafka receives it, a streaming service
 engineers features and scores it with an ML model, and suspicious
