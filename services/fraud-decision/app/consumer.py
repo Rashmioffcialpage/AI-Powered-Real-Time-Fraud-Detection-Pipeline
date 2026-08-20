@@ -9,6 +9,7 @@ from aiokafka import AIOKafkaConsumer, AIOKafkaProducer
 from . import db
 from .config import (
     DEAD_LETTER_TOPIC,
+    DECISIONS_CHANNEL,
     TOPIC_FRAUD_ALERTS,
     TOPIC_FRAUD_SCORES,
     TOPIC_MODEL_EVENTS,
@@ -97,6 +98,7 @@ class ScoreConsumer:
         transaction_id = scored["transaction_id"]
         score = float(scored["score"])
         is_alert = score >= settings.alert_threshold
+        reason = None
 
         if is_alert:
             reason = self._describe_reason(scored["features"])
@@ -117,6 +119,7 @@ class ScoreConsumer:
             )
 
         await self._cache_decision(transaction_id, score, is_alert)
+        await self._publish_live(transaction_id, scored["user_id"], score, is_alert, reason)
         await self._update_rate(is_alert)
         await self._maybe_emit_model_event(scored["model_version"])
 
@@ -137,6 +140,26 @@ class ScoreConsumer:
             f"decision:{transaction_id}",
             json.dumps({"score": score, "is_alert": is_alert}),
             ex=settings.decision_cache_ttl_seconds,
+        )
+
+    async def _publish_live(
+        self, transaction_id: str, user_id: str, score: float, is_alert: bool, reason: str | None
+    ) -> None:
+        # Fire-and-forget broadcast for the /ws/decisions live feed. Pub/Sub
+        # has no delivery guarantee (fine here — Redis GET decision:{id} and
+        # the Postgres alert row above remain the durable source of truth).
+        await self._redis.publish(
+            DECISIONS_CHANNEL,
+            json.dumps(
+                {
+                    "transaction_id": transaction_id,
+                    "user_id": user_id,
+                    "score": score,
+                    "is_alert": is_alert,
+                    "reason": reason,
+                    "ts": time.time(),
+                }
+            ),
         )
 
     async def _update_rate(self, is_alert: bool) -> None:

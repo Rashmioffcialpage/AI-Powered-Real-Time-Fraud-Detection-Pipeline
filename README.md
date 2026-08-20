@@ -1,5 +1,7 @@
 # AI-Powered Real-Time Fraud Detection Pipeline
 
+![CI](https://github.com/Rashmioffcialpage/AI-Powered-Real-Time-Fraud-Detection-Pipeline/actions/workflows/ci.yml/badge.svg)
+
 A transaction enters the system, Kafka receives it, a streaming service
 engineers features and scores it with an ML model, and suspicious
 transactions trigger an alert — end to end in milliseconds.
@@ -46,7 +48,7 @@ flowchart LR
 
 | Service | Responsibility | Port |
 |---|---|---|
-| `transaction-api` | Validates and ingests transactions, publishes to Kafka, exposes a decision-polling endpoint backed by Redis | 8000 |
+| `transaction-api` | Validates and ingests transactions, publishes to Kafka, exposes a decision-polling endpoint backed by Redis, and a live WebSocket feed | 8000 |
 | `fraud-scorer` | Consumes `transactions`, engineers real-time velocity features, scores with the fraud model, persists + publishes to `fraud-scores` | 8001 |
 | `fraud-decision` | Consumes `fraud-scores`, applies the alert threshold, writes alerts, publishes `fraud-alerts` / `model-events` | 8002 |
 
@@ -87,6 +89,24 @@ platform:
   exists, `fraud-scorer` falls back to a small rule-based heuristic
   (`model.heuristic_score`) so the pipeline isn't silent at cold start.
 
+## Live updates (WebSocket)
+
+`GET /transactions/{id}/decision` is poll-based. For a live feed instead,
+`fraud-decision` broadcasts every scored decision (score, alert flag, reason)
+on the Redis Pub/Sub channel `fraud-decisions` as soon as it finishes
+scoring — no polling delay. `transaction-api` fans that out to browsers:
+
+- `ws://localhost:8000/ws/decisions` — raw WebSocket feed, one JSON message
+  per scored transaction
+- `http://localhost:8000/live` — a small built-in dashboard that connects to
+  the socket above and renders each decision as it arrives, alerts
+  highlighted
+
+Pub/Sub has no delivery guarantee by design — the durable record of a
+decision stays the `decision:{id}` Redis key (read by the polling endpoint)
+and the Postgres `fraud_alerts` row; the WebSocket feed is a real-time
+convenience layer on top, not a system of record.
+
 ## Idempotent processing
 
 - Postgres: `transactions.transaction_id` and `fraud_scores.transaction_id`
@@ -123,9 +143,12 @@ curl -s localhost:8000/transactions/<transaction_id>/decision | jq
 - Fraud scorer: http://localhost:8001/docs
 - Kafka UI: http://localhost:8085
 - Prometheus: http://localhost:9090
-- Grafana: http://localhost:3000 (admin/admin) — "Fraud Detection Pipeline Overview" dashboard is auto-provisioned with transactions/sec, latency, fraud rate, Kafka consumer lag, DLQ rate, and model score distribution
+- Grafana: http://localhost:3001 (admin/admin) — "Fraud Detection Pipeline Overview" dashboard is auto-provisioned with transactions/sec, latency, fraud rate, Kafka consumer lag, DLQ rate, and model score distribution
+  (host port 3001, not Grafana's usual 3000 — kept free for other projects; internal container port is still 3000)
 
 ## Running on Kubernetes / AWS EKS
+
+Against any cluster (local kind/minikube, or a cloud one you already have):
 
 ```bash
 kubectl apply -f infra/k8s/00-namespace.yaml
@@ -134,6 +157,11 @@ kubectl create configmap postgres-init-sql \
   -n fraud-detection --dry-run=client -o yaml | kubectl apply -f -
 kubectl apply -f infra/k8s/
 ```
+
+To provision the EKS cluster + RDS/ElastiCache/ECR this section describes
+from scratch, `infra/aws/` has the Terraform for it —
+see [infra/aws/README.md](infra/aws/README.md) (note: this creates billed
+AWS resources; nothing runs `terraform apply` on its own).
 
 Production notes baked into the manifests:
 
@@ -167,6 +195,38 @@ separates a clear fraud pattern (foreign, high-velocity, high-amount) from
 normal traffic, and that the heuristic cold-start fallback behaves
 sensibly.
 
+CI (`.github/workflows/ci.yml`) runs this suite plus a Docker build of all
+three services and a Kubernetes manifest lint on every push/PR.
+
+## Benchmarks
+
+```bash
+pip install httpx  # if not already installed
+python scripts/benchmark.py --transactions 500 --concurrency 20
+```
+
+Measures two numbers against a running stack: ingest throughput/latency
+(`POST /transactions`) and end-to-end **detection latency** — wall-clock
+time from submitting a transaction to a scored decision being available,
+which is the metric that actually matters for a real-time fraud system.
+Run it after training a model (`docker compose run --rm fraud-scorer
+python -m app.train`) — a cold-start heuristic-scored run isn't
+representative of steady-state latency.
+
+**Sample run** (300 transactions, concurrency 20, single-node Docker
+Compose on Apple Silicon — not a sized-for-load production number, a
+reproducible local baseline):
+
+| Metric | p50 | p95 | p99 |
+|---|---|---|---|
+| Ingest latency (`POST /transactions`) | 37.5ms | 117.7ms | 190.7ms |
+| End-to-end detection latency | 505ms | 781ms | 798ms |
+
+Ingest throughput: 380.8 tx/s. 300/300 transactions scored within the 15s
+timeout — 100% of the pipeline's async hops (Kafka → fraud-scorer → Redis
+velocity features → model inference → fraud-decision → cache) completed
+in under 800ms end to end.
+
 ## Production features implemented
 
 - Idempotent ingestion (`transaction_id` UUID, `ON CONFLICT DO NOTHING`, Redis `SET NX` guard for velocity state)
@@ -182,3 +242,10 @@ sensibly.
 Python · FastAPI · Apache Kafka · PostgreSQL · Redis · Docker · Kubernetes
 · AWS EKS-ready manifests · Prometheus · Grafana · scikit-learn (gradient
 boosted trees)
+
+## Technical decisions
+
+[TECHNICAL_DECISIONS.md](TECHNICAL_DECISIONS.md) — why Kafka over direct
+service calls, why training/serving are decoupled processes, why Redis
+Pub/Sub over a second Kafka consumer group for live updates, and the other
+architectural trade-offs in this repo, with alternatives considered.

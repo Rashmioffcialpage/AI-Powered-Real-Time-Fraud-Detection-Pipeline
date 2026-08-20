@@ -60,7 +60,10 @@ services:
     image: redis:7-alpine
     container_name: redis
     ports:
-      - "6379:6379"
+      # host 6380, not 6379 -- avoids clashing with another project's redis
+      # already bound to 6379 on this machine. Container-to-container
+      # traffic (REDIS_URL=redis://redis:6379/0) is unaffected either way.
+      - "6380:6379"
     healthcheck:
       test: ["CMD", "redis-cli", "ping"]
       interval: 5s
@@ -109,6 +112,7 @@ services:
       - "8002:8002"
     environment:
       <<: *kafka-env
+      REDIS_URL: redis://redis:6379/0
       DATABASE_URL: postgresql://fraud:fraud@postgres:5432/fraud
       KAFKA_CONSUMER_GROUP: fraud-decision
       ALERT_THRESHOLD: "0.75"
@@ -116,6 +120,8 @@ services:
       kafka:
         condition: service_healthy
       postgres:
+        condition: service_healthy
+      redis:
         condition: service_healthy
 
   kafka-exporter:
@@ -142,10 +148,12 @@ services:
       - kafka-exporter
 
   grafana:
-    image: grafana/grafana:latest
+    image: grafana/grafana:11.2.0
     container_name: grafana
     ports:
-      - "3000:3000"
+      # host 3001, not 3000 -- avoids clashing with another project's app
+      # already bound to 3000 on this machine.
+      - "3001:3000"
     environment:
       GF_SECURITY_ADMIN_USER: admin
       GF_SECURITY_ADMIN_PASSWORD: admin

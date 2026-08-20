@@ -9,3 +9,7 @@ class Settings:
 settings = Settings()
 
 TOPIC_TRANSACTIONS = "transactions"
+
+# Must match fraud-decision's DECISIONS_CHANNEL — the Redis Pub/Sub channel
+# fraud-decision broadcasts every scored decision to.
+DECISIONS_CHANNEL = "fraud-decisions"

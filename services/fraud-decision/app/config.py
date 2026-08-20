@@ -16,3 +16,8 @@ TOPIC_FRAUD_SCORES = "fraud-scores"
 TOPIC_FRAUD_ALERTS = "fraud-alerts"
 TOPIC_MODEL_EVENTS = "model-events"
 DEAD_LETTER_TOPIC = "fraud-decision-dlq"
+
+# Redis Pub/Sub channel fraud-decision publishes every scored decision to,
+# so transaction-api can push live updates over WebSocket instead of
+# clients polling GET /transactions/{id}/decision.
+DECISIONS_CHANNEL = "fraud-decisions"
